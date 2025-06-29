@@ -1,0 +1,9 @@
+WebPage:
+  BaseUrl: "https://worldpopulationreview.com/countries"
+  ValidationUrl: "https://worldpopulationreview.com"
+
+Storage:
+  Type: "s3"
+  S3:
+    Bucket: "countrypop"
+    Region: "us-east-1"
