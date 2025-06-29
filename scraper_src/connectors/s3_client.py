@@ -16,15 +16,7 @@ class S3Client:
         aws_session_token: Optional[str] = None,
         region_name: str = "us-east-1",
     ):
-        """
-        Initialize S3 client.
 
-        Args:
-            bucket_name (str): Name of the S3 bucket
-            aws_access_key_id (str, optional): AWS access key ID
-            aws_secret_access_key (str, optional): AWS secret access key
-            region_name (str): AWS region name
-        """
         self.bucket_name = bucket_name
 
         # Try to get credentials from environment variables if not provided

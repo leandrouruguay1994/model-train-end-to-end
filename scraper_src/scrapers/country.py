@@ -1,6 +1,5 @@
 import json
 import os
-#import re
 from datetime import datetime, date
 from typing import Dict, List
 import sys
@@ -15,6 +14,7 @@ import requests
 import shutil
 
 from dotenv import load_dotenv
+from scraper_src.scraper_utils.utils import parse_population
 from scraper_src.settings import custom_logger, load_settings
 from scraper_src.structs import Country, CountryDetails, StorageType
 from scraper_src.connectors.s3_client import S3Client
@@ -211,15 +211,16 @@ class CountryScraper:
             
             growth_spans = growth_container.locator("span").all()
             growth_absolute = growth_spans[0].text_content().strip() 
-            growth_percent = growth_spans[1].text_content().strip()
+            growth_percent = growth_spans[1].text_content().strip().replace('%', '').replace('(', '').replace(')', '')
 
             population_details = [element.text_content() for element in population_elements]
 
             country.details = CountryDetails(
-                total_pop=str(population_details[0]),
+                total_pop=parse_population(population_details[0]),
                 rank=int(population_details[1]),
                 density=float(population_details[2].replace(',', '')),
-                annual_growth=f"{growth_absolute}({growth_percent})",
+                annual_growth=parse_population(growth_absolute),
+                porcentage_growth=growth_percent,
                 birth_per_day=population_clock_values[1],
                 death_per_day=population_clock_values[2],
                 emigrations_per_day=population_clock_values[3],
@@ -276,7 +277,7 @@ class CountryScraper:
                     continue
                 
                 image_name = img_url.split("/")[-1]
-                growth_pct_str = country.details.annual_growth.split("(")[-1].replace("%)", "").replace("%", "")
+                growth_pct_str = country.details.annual_growth
                 try:
                     growth_pct = float(growth_pct_str)
                 except ValueError:
@@ -303,6 +304,7 @@ class CountryScraper:
                     "rank": country.details.rank,
                     "density": country.details.density,
                     "annual_growth": country.details.annual_growth,
+                    "porcentage_growth":country.details.porcentage_growth,
                     "birth_per_day": country.details.birth_per_day,
                     "death_per_day": country.details.death_per_day,
                     "emigrations_per_day": country.details.emigrations_per_day,
@@ -325,6 +327,7 @@ class CountryScraper:
                         "rank": country.details.rank,
                         "density": country.details.density,
                         "annual_growth": country.details.annual_growth,
+                        "porcentage_growth": country.details.porcentage_growth,
                         "birth_per_day": country.details.birth_per_day,
                         "death_per_day": country.details.death_per_day,
                         "emigrations_per_day": country.details.emigrations_per_day,
