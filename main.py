@@ -1,11 +1,11 @@
 from fastapi import FastAPI, Query
+from fastapi.responses import RedirectResponse
 import boto3
 import os
 import subprocess
 from model.model import PredictGrowthLevel
 from storage.utils import StorageHandler
-from scraper_src.scrapers.country import CountryScraper
-from scraper_src.settings.settings import load_settings
+from storage.schemas import CountryFeatures
 from scraper_src.settings.logger import custom_logger
 from dotenv import load_dotenv
 
@@ -29,9 +29,9 @@ s3 = boto3.client(
     aws_session_token=AWS_SESSION_TOKEN,
 )
 
-@app.get("/")
-def read_root():
-    return {"message": "Hola FastAPI"}
+@app.get("/", include_in_schema=False)
+def root_redirect():
+    return RedirectResponse(url="/docs")
 
 @app.get("/run_scraper")
 def run_scraper():
@@ -58,11 +58,17 @@ def download_images():
     image_dir = StorageHandler.download_all_images()
     return {"message": f"Imágenes descargadas en {image_dir}"}
 
+@app.post("/predict")
+def predict_growth_level(features: CountryFeatures):
+    model = PredictGrowthLevel()
+    prediction = model.predict(features.dict())
+    return prediction
+
 @app.get("/train")
-def train_model(criterion= Query(default="gini"), max_depth= Query(default=2)):
+def train_model(n_estimators= Query(default=4), criterion= Query(default="gini"), max_depth= Query(default=2)):
     model = PredictGrowthLevel()
     max_depth=int(max_depth)
-    result = model.train(criterion=criterion, max_depth=max_depth)
+    result = model.train(n_estimators=n_estimators, criterion=criterion, max_depth=max_depth)
     return result
 
 

@@ -277,7 +277,7 @@ class CountryScraper:
                     continue
                 
                 image_name = img_url.split("/")[-1]
-                growth_pct_str = country.details.annual_growth
+                growth_pct_str = country.details.porcentage_growth
                 try:
                     growth_pct = float(growth_pct_str)
                 except ValueError:

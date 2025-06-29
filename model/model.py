@@ -1,5 +1,6 @@
 import boto3
 import pandas as pd
+import json
 import joblib
 from datetime import datetime
 from io import BytesIO
@@ -20,7 +21,7 @@ class PredictGrowthLevel():
             aws_session_token=os.getenv("aws_session_token"),
         )
 
-    def train(self, criterion="gini", max_depth=2):
+    def train(self, n_estimators=4, criterion="gini", max_depth=2):
         response = self.s3.list_objects_v2(Bucket=self.bucket, Prefix=self.prefix)
         csv_files = [
             obj["Key"]
@@ -53,7 +54,7 @@ class PredictGrowthLevel():
         ]
         y = df["growth_level"]
 
-        model = RandomForestClassifier(n_estimators=4, criterion=criterion, max_depth=max_depth)
+        model = RandomForestClassifier(n_estimators=n_estimators, criterion=criterion, max_depth=max_depth)
         model.fit(X, y)
 
         buffer = BytesIO()
@@ -63,6 +64,23 @@ class PredictGrowthLevel():
         timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
         model_key = f"{self.prefix}models/random_forest_model_{timestamp}.joblib"
 
+        metadata = {
+            "timestamp": timestamp,
+            "modelo_s3_key": model_key,
+            "csv_usado": latest_csv_key,
+            "hiperparametros": {
+                "n_estimators": n_estimators,
+                "criterion": criterion,
+                "max_depth": max_depth
+            },
+            "clases": list(model.classes_),
+            "columnas_entrada": list(X.columns),
+            "cantidad_datos": len(df)
+        }
+        # Saving model's metadata
+        self.s3.put_object(Bucket=self.bucket, Key=f"{self.prefix}models/metadata_{timestamp}.json", Body=json.dumps(metadata), ContentType="application/json")
+
+        # Saving model
         self.s3.put_object(Bucket=self.bucket, Key=model_key, Body=buffer.getvalue())
 
         return {
@@ -71,3 +89,33 @@ class PredictGrowthLevel():
             "modelo_guardado_en": model_key,
             "clases": list(model.classes_)
         }
+    
+    def predict(self, features: dict):
+
+        response = self.s3.list_objects_v2(Bucket=self.bucket, Prefix=f"{self.prefix}models/")
+        model_files = [
+            obj["Key"] for obj in response.get("Contents", [])
+            if obj["Key"].endswith(".joblib") and "random_forest_model" in obj["Key"]
+        ]
+        if not model_files:
+            return {"error": "No se encontraron modelos entrenados."}
+
+        model_files.sort(reverse=True)
+        latest_model_key = model_files[0]
+
+        model_obj = self.s3.get_object(Bucket=self.bucket, Key=latest_model_key)
+        model = joblib.load(BytesIO(model_obj["Body"].read()))
+
+        input_df = pd.DataFrame([features])
+
+        prediction = model.predict(input_df)[0]
+        probabilities = model.predict_proba(input_df)[0]
+
+        return {
+            "prediction": prediction,
+            "probabilities": dict(zip(model.classes_, map(float, probabilities))),
+            "modelo_usado": latest_model_key
+        }
+
+
+
