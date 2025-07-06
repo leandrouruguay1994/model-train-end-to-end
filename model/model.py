@@ -95,7 +95,7 @@ class PredictGrowthLevel():
         buffer.seek(0)
 
         timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
-        model_key = f"{self.prefix}models/random_forest_model_{timestamp}.joblib"
+        model_key = f"{self.prefix}models/model_{timestamp}/random_forest_model_{timestamp}.joblib"
 
         metadata = {
             "timestamp": timestamp,
@@ -114,7 +114,7 @@ class PredictGrowthLevel():
 
         self.s3.put_object(
             Bucket=self.bucket,
-            Key=f"{self.prefix}models/metadata_{timestamp}.json",
+            Key=f"{self.prefix}models/model_{timestamp}/metadata_{timestamp}.json",
             Body=json.dumps(metadata),
             ContentType="application/json"
         )
