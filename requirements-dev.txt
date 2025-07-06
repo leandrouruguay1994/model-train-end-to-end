@@ -1,0 +1,21 @@
+# Formateo y calidad
+black
+flake8
+isort
+mypy
+ruff
+
+# Testeo
+pytest
+pytest-cov
+
+# Exploración y análisis
+ipython
+jupyterlab
+ydata-profiling
+seaborn
+matplotlib
+
+# Pre-commit y helpers
+pre-commit
+pip-tools

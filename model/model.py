@@ -5,6 +5,12 @@ import joblib
 from datetime import datetime
 from io import BytesIO
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, f1_score
+from sklearn.model_selection import train_test_split, GridSearchCV
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import Lasso
+from sklearn.feature_selection import SelectFromModel
+
 import os
 
 class PredictGrowthLevel():
@@ -21,14 +27,14 @@ class PredictGrowthLevel():
             aws_session_token=os.getenv("aws_session_token"),
         )
 
-    def train(self, n_estimators=4, criterion="gini", max_depth=2):
+    def train(self):
+        # Leer datos desde S3
         response = self.s3.list_objects_v2(Bucket=self.bucket, Prefix=self.prefix)
         csv_files = [
             obj["Key"]
             for obj in response.get("Contents", [])
             if obj["Key"].endswith(".csv") and "countries_" in obj["Key"]
         ]
-
         if not csv_files:
             return {"error": "No se encontraron archivos .csv"}
 
@@ -39,26 +45,53 @@ class PredictGrowthLevel():
         csv_content = response["Body"].read()
         df = pd.read_csv(BytesIO(csv_content))
 
+        # Features selection
         X = df[
             [
-                "total_population",
-                "density",
-                "annual_growth",
-                "porcentage_growth",
-                "birth_per_day",
-                "death_per_day",
-                "emigrations_per_day",
-                "net_change_per_day",
-                "population_change_2025"
+                "total_population", "density", "annual_growth", "porcentage_growth",
+                "birth_per_day", "death_per_day", "emigrations_per_day",
+                "net_change_per_day", "population_change_2025"
             ]
         ]
         y = df["growth_level"]
 
-        model = RandomForestClassifier(n_estimators=n_estimators, criterion=criterion, max_depth=max_depth)
-        model.fit(X, y)
+        scaler = StandardScaler()
+        X = scaler.fit_transform(X)
 
+        X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2)
+
+        lasso = Lasso(alpha=0.01)
+        lasso.fit(X_train, y_train)
+
+        # Selección de columnas con coeficientes no cero
+        selector = SelectFromModel(lasso, prefit=True)
+        X_train = selector.transform(X_train)
+        X_test = selector.transform(X_test)
+
+        selected_columns = X.columns[selector.get_support()]
+
+        # Grid de hiperparámetros
+        param_grid = {
+            "n_estimators": [4, 6],
+            "max_depth": [2, 5],
+            "criterion": ["gini", "entropy"]
+        }
+
+        grid_search = GridSearchCV(RandomForestClassifier(), param_grid, cv=3, scoring='f1_weighted')
+        grid_search.fit(X_train, y_train)
+
+        # Mejor modelo
+        best_model = grid_search.best_estimator_
+        best_params = grid_search.best_params_
+
+        # Evaluación en test
+        y_pred = best_model.predict(X_test)
+        accuracy = accuracy_score(y_test, y_pred)
+        f1 = f1_score(y_test, y_pred, average='weighted')
+
+        # Guardado del modelo
         buffer = BytesIO()
-        joblib.dump(model, buffer)
+        joblib.dump(best_model, buffer)
         buffer.seek(0)
 
         timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
@@ -68,26 +101,37 @@ class PredictGrowthLevel():
             "timestamp": timestamp,
             "modelo_s3_key": model_key,
             "csv_usado": latest_csv_key,
-            "hiperparametros": {
-                "n_estimators": n_estimators,
-                "criterion": criterion,
-                "max_depth": max_depth
-            },
-            "clases": list(model.classes_),
+            "accuracy_test": accuracy,
+            "f1_score_test": f1,
+            "columnas_seleccionadas": selected_columns,
+            "hiperparametros": best_params,
+            "clases": list(best_model.classes_),
             "columnas_entrada": list(X.columns),
-            "cantidad_datos": len(df)
+            "cantidad_datos_total": len(df),
+            "train_size": len(X_train),
+            "test_size": len(X_test)
         }
-        # Saving model's metadata
-        self.s3.put_object(Bucket=self.bucket, Key=f"{self.prefix}models/metadata_{timestamp}.json", Body=json.dumps(metadata), ContentType="application/json")
 
-        # Saving model
-        self.s3.put_object(Bucket=self.bucket, Key=model_key, Body=buffer.getvalue())
+        self.s3.put_object(
+            Bucket=self.bucket,
+            Key=f"{self.prefix}models/metadata_{timestamp}.json",
+            Body=json.dumps(metadata),
+            ContentType="application/json"
+        )
+        self.s3.put_object(
+            Bucket=self.bucket,
+            Key=model_key,
+            Body=buffer.getvalue()
+        )
 
         return {
-            "message": "Modelo entrenado y guardado correctamente",
+            "message": "Modelo entrenado y guardado correctamente con GridSearchCV",
+            "mejores_hiperparametros": best_params,
             "archivo_usado": latest_csv_key,
             "modelo_guardado_en": model_key,
-            "clases": list(model.classes_)
+            "accuracy_test": accuracy,
+            "f1_score_test": f1,
+            "clases": list(best_model.classes_)
         }
     
     def predict(self, features: dict):

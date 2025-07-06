@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Query
+from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 import boto3
 import os
@@ -8,8 +8,11 @@ from storage.utils import StorageHandler
 from storage.schemas import CountryFeatures
 from scraper_src.settings.logger import custom_logger
 from dotenv import load_dotenv
+from fastapi import UploadFile, File
+import pandas as pd
+import io
 
-app = FastAPI()
+app = FastAPI(title="API Crecimiento poblacional", description="Predice niveles de crecimiento poblacional")
 load_dotenv()
 
 logger = custom_logger("Main")
@@ -33,7 +36,7 @@ s3 = boto3.client(
 def root_redirect():
     return RedirectResponse(url="/docs")
 
-@app.get("/run_scraper")
+@app.get("/run_scraper", summary="Ejecuta scraper sobre worldpopulationreview.com", description="El scraper extrae la información poblacional para cada país disponible")
 def run_scraper():
     result = subprocess.run(
         ["python", "-m", "scripts.run_scraper"],
@@ -48,27 +51,24 @@ def run_scraper():
         "stderr": result.stderr
     }
 
-@app.get("/download_country")
-def download_country():
-    path = StorageHandler.download_latest_country_csv()
-    return {"message": f"Archivo descargado en {path}"}
-
-@app.get("/download_images")
-def download_images():
-    image_dir = StorageHandler.download_all_images()
-    return {"message": f"Imágenes descargadas en {image_dir}"}
-
-@app.post("/predict")
+@app.post("/predict", summary="Predicción individual", description="Realiza la predicción del crecimiento poblacional en base a caracteristicas pre definidas")
 def predict_growth_level(features: CountryFeatures):
     model = PredictGrowthLevel()
     prediction = model.predict(features.dict())
     return prediction
 
-@app.get("/train")
-def train_model(n_estimators= Query(default=4), criterion= Query(default="gini"), max_depth= Query(default=2)):
+@app.post("/predict_batch", summary="Predicción en lotes", description="Realiza predicción en lotes al cargar un archivo csv")
+def predict_batch(file: UploadFile = File(...)):
     model = PredictGrowthLevel()
-    max_depth=int(max_depth)
-    result = model.train(n_estimators=n_estimators, criterion=criterion, max_depth=max_depth)
+    df = pd.read_csv(io.BytesIO(file.file.read()))
+    preds = model.predict(df)
+    df["prediction"] = preds
+    return df.to_dict(orient="records")
+
+@app.get("/train", summary="Entrenamiento de modelo", description="Entrena con los últimos datos disponibles y salva el mejor modelo encontrado")
+def train_model():
+    model = PredictGrowthLevel()
+    result = model.train()
     return result
 
 
