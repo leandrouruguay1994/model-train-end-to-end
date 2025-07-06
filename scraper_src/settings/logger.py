@@ -1,49 +1,40 @@
 from datetime import datetime
-from logging import Logger, Formatter, StreamHandler, FileHandler, DEBUG
-from logging import getLogger
+from logging import Logger, Formatter, StreamHandler, Handler, DEBUG, getLogger
+from storage.utils import S3LogHandler
+from dotenv import load_dotenv
 import os
+import boto3
+import io
 
+load_dotenv()
 
 def custom_logger(logger_name: str) -> Logger:
     """
-    Function for returning a Logger object with specified settings
-
-    Args:
-        logger_name (str): The name of the logger
-
-    Returns:
-        Logger: A Logger object with specified settings
+    Crea un logger que imprime en consola y sube logs a S3.
     """
+    bucket_name = os.getenv("bucket_name")
 
-    # Create logs directory if it doesn't exist
-    os.makedirs("data/logs", exist_ok=True)
-
-    logger = getLogger(f"{logger_name} - ")
+    logger = getLogger(logger_name)
     logger.setLevel(DEBUG)
 
     if not logger.hasHandlers():
-        # Console handler (existing)
+        # Handler de consola
         console_handler = StreamHandler()
         console_handler.setLevel(DEBUG)
-        console_formatter = Formatter(
-            "%(asctime)s.%(msecs)03d - %(name)s%(levelname)s: %(message)s",
-            datefmt="%m/%d/%Y %I:%M:%S",
+        formatter = Formatter(
+            "%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S"
         )
-        console_handler.setFormatter(console_formatter)
-
-        # File handler (new)
-        log_file = f"data/logs/{datetime.now().strftime('%Y-%m-%d')}.log"
-        file_handler = FileHandler(log_file)
-        file_handler.setLevel(DEBUG)
-        file_formatter = Formatter(
-            "%(asctime)s.%(msecs)03d - %(name)s%(levelname)s: %(message)s",
-            datefmt="%m/%d/%Y %I:%M:%S",
-        )
-        file_handler.setFormatter(file_formatter)
-
-        # Add both handlers
+        console_handler.setFormatter(formatter)
         logger.addHandler(console_handler)
-        logger.addHandler(file_handler)
+
+        timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+
+        # Handler de S3
+        s3_handler = S3LogHandler(bucket_name=bucket_name, key_prefix="logging/", log_filename=f"scrapper_{timestamp}")
+        s3_handler.setLevel(DEBUG)
+        s3_handler.setFormatter(formatter)
+        logger.addHandler(s3_handler)
 
     logger.propagate = False
     return logger

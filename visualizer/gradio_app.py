@@ -1,21 +1,37 @@
-import gradio as gr
-import pandas as pd
-import logging
 from visualizer.utils.visualizer import predict_growth_level, predict_growth_level_batch
+from storage.utils import S3LogHandler
+from datetime import datetime
+from dotenv import load_dotenv
+import gradio as gr
+import os
+import logging
 
-# Configuración de logging
-logging.basicConfig(
-    level=logging.INFO,
-    filename="gradio_errors.log",
-    filemode="a",
-    format="%(asctime)s - %(levelname)s - %(message)s"
-)
+load_dotenv()
+
+# Logging configurations
+bucket_name = os.getenv("bucket_name")
+
+timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+
+# Crear el logger raíz
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+
+formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
 
 console_handler = logging.StreamHandler()
 console_handler.setLevel(logging.INFO)
-console_formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
-console_handler.setFormatter(console_formatter)
-logging.getLogger().addHandler(console_handler)
+console_handler.setFormatter(formatter)
+logger.addHandler(console_handler)
+
+s3_handler = S3LogHandler(
+    bucket_name=bucket_name,
+    key_prefix="logging/",
+    log_filename=f"gradio_log_{timestamp}"
+)
+s3_handler.setLevel(logging.INFO)
+s3_handler.setFormatter(formatter)
+logger.addHandler(s3_handler)
 
 # Inputs para predicción individual
 inputs_individual = [

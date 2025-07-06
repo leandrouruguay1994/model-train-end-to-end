@@ -10,8 +10,30 @@ from sklearn.model_selection import train_test_split, GridSearchCV
 from sklearn.preprocessing import StandardScaler
 from sklearn.linear_model import Lasso
 from sklearn.feature_selection import SelectFromModel
-
+from storage.utils import S3LogHandler
+from dotenv import load_dotenv
+import logging
 import os
+
+load_dotenv()
+
+#Logging configurations
+bucket_name = os.getenv("bucket_name")
+
+formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
+logger = logging.getLogger()
+logger.setLevel(logging.INFO)
+
+timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+
+s3_handler = S3LogHandler(
+    bucket_name=bucket_name,
+    key_prefix="logging/",
+    log_filename=f"model_{timestamp}"
+)
+s3_handler.setLevel(logging.INFO)
+s3_handler.setFormatter(formatter)
+logger.addHandler(s3_handler)
 
 class PredictGrowthLevel():
     def __init__(self):
@@ -93,8 +115,7 @@ class PredictGrowthLevel():
         buffer = BytesIO()
         joblib.dump(best_model, buffer)
         buffer.seek(0)
-
-        timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+ 
         model_key = f"{self.prefix}models/model_{timestamp}/random_forest_model_{timestamp}.joblib"
 
         metadata = {

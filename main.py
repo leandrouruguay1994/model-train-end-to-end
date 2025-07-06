@@ -1,14 +1,14 @@
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
-import boto3
-import os
-import subprocess
 from model.model import PredictGrowthLevel
 from storage.utils import StorageHandler
 from storage.schemas import CountryFeatures
 from scraper_src.settings.logger import custom_logger
 from dotenv import load_dotenv
 from fastapi import UploadFile, File
+import boto3
+import os
+import subprocess
 import pandas as pd
 import io
 
@@ -36,7 +36,7 @@ s3 = boto3.client(
 def root_redirect():
     return RedirectResponse(url="/docs")
 
-@app.get("/run_scraper", summary="Ejecuta scraper sobre worldpopulationreview.com", description="El scraper extrae la información poblacional para cada país disponible")
+@app.get("/run_scraper", summary="Ejecutar scraper", description="El scraper extrae la información poblacional para cada país disponible en worldpopulationreview.com")
 def run_scraper():
     result = subprocess.run(
         ["python", "-m", "scripts.run_scraper"],
