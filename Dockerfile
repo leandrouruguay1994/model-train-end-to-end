@@ -1,22 +1,37 @@
-# Imagen base
-FROM python:3.11-slim
+# Imagen base liviana con Python 3.12
+FROM python:3.12-slim
 
-# Crea y fija directorio de trabajo
-WORKDIR /app
+# Establece el directorio de trabajo dentro del contenedor
+WORKDIR /scraper_app
 
-# Crear archivo de dependencias
-COPY requirements.in requirements.in
-RUN pip install -U pip
-RUN pip install pip-tools
-RUN pip-compile requirements.in
+# Instala dependencias del sistema necesarias para Playwright
+RUN apt-get update && apt-get install -y \
+    curl \
+    wget \
+    gnupg \
+    libglib2.0-0 \
+    libnss3 \
+    libgconf-2-4 \
+    libfontconfig1 \
+    libxss1 \
+    libasound2 \
+    libatk-bridge2.0-0 \
+    libgtk-3-0 \
+    libxshmfence-dev \
+    && rm -rf /var/lib/apt/lists/*
 
-# Instalar dependencias de nuestro proyecto
-RUN pip install -r requirements.txt && \
-    playwright install && \
-    playwright install-deps
+# Copia los archivos de dependencias (usa ambos si trabajás con pip-tools)
+COPY requirements.in .
+COPY requirements.txt .
 
-# Copiar archivos necesarios
-COPY src src
+# Instala las dependencias del proyecto
+RUN pip install --upgrade pip && \
+    pip install -r requirements.txt && \
+    playwright install-deps && \
+    playwright install
 
-# Ejecuta bash para usar la línea de comandos
-CMD ["python3", "src/main.py"]
+# Copia el código fuente
+COPY src/ src/
+
+# Comando por defecto: levantar la API FastAPI con uvicorn
+CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
