@@ -188,7 +188,6 @@ class CountryScraper:
 
             for idx, element in enumerate(population_clock):
                 try:
-                    # Esperar explícitamente hasta que el <span> esté visible (opcional, puede reducir errores)
                     span_locator = element.locator("span")
                     span_locator.wait_for(timeout=5000)  # espera hasta 5s por el <span>
 

@@ -31,4 +31,39 @@ def predict_growth_level(total_population, density, annual_growth, porcentage_gr
     except Exception as e:
         return f"❌ Exception: {str(e)}"
     
+def predict_growth_level_batch(df: pd.DataFrame) -> pd.DataFrame:
+    try:
+        predictor = PredictGrowthLevel()
+        results = []
+
+        for _, row in df.iterrows():
+            features = {
+                "total_population": row["total_population"],
+                "density": row["density"],
+                "annual_growth": row["annual_growth"],
+                "porcentage_growth": row["porcentage_growth"],
+                "birth_per_day": row["birth_per_day"],
+                "death_per_day": row["death_per_day"],
+                "emigrations_per_day": row["emigrations_per_day"],
+                "net_change_per_day": row["net_change_per_day"],
+                "population_change_2025": row["population_change_2025"],
+            }
+            result = predictor.predict(features)
+            results.append(result)
+
+        # Armar columnas a agregar
+        df["prediction"] = [r.get("prediction") for r in results]
+        df["modelo_usado"] = [r.get("modelo_usado") for r in results]
+
+        # Extraer probabilidades si están disponibles
+        if results and isinstance(results[0].get("probabilities"), dict):
+            for class_name in results[0]["probabilities"].keys():
+                df[f"prob_{class_name}"] = [r["probabilities"].get(class_name, 0.0) for r in results]
+
+        return df
+
+    except Exception as e:
+        import logging
+        logging.exception("Error en predicción por lotes")
+        return pd.DataFrame({"error": [str(e)]})
 

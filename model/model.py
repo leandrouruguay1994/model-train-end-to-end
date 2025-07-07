@@ -1,17 +1,19 @@
-import boto3
-import pandas as pd
-import json
-import joblib
-from datetime import datetime
-from io import BytesIO
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import train_test_split, GridSearchCV
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import StandardScaler, LabelEncoder
 from sklearn.linear_model import Lasso
 from sklearn.feature_selection import SelectFromModel
+from fastapi.encoders import jsonable_encoder
 from storage.utils import S3LogHandler
+from datetime import datetime
+from io import BytesIO
 from dotenv import load_dotenv
+import pandas as pd
+import numpy as np
+import boto3
+import json
+import joblib
 import logging
 import os
 
@@ -77,6 +79,10 @@ class PredictGrowthLevel():
         ]
         y = df["growth_level"]
 
+        le = LabelEncoder()
+        y = le.fit_transform(y)
+
+        feature_names = X.columns
         scaler = StandardScaler()
         X = scaler.fit_transform(X)
 
@@ -85,14 +91,11 @@ class PredictGrowthLevel():
         lasso = Lasso(alpha=0.01)
         lasso.fit(X_train, y_train)
 
-        # Selección de columnas con coeficientes no cero
         selector = SelectFromModel(lasso, prefit=True)
         X_train = selector.transform(X_train)
         X_test = selector.transform(X_test)
+        selected_columns = feature_names[selector.get_support()]
 
-        selected_columns = X.columns[selector.get_support()]
-
-        # Grid de hiperparámetros
         param_grid = {
             "n_estimators": [4, 6],
             "max_depth": [2, 5],
@@ -102,32 +105,41 @@ class PredictGrowthLevel():
         grid_search = GridSearchCV(RandomForestClassifier(), param_grid, cv=3, scoring='f1_weighted')
         grid_search.fit(X_train, y_train)
 
-        # Mejor modelo
         best_model = grid_search.best_estimator_
         best_params = grid_search.best_params_
 
-        # Evaluación en test
         y_pred = best_model.predict(X_test)
         accuracy = accuracy_score(y_test, y_pred)
         f1 = f1_score(y_test, y_pred, average='weighted')
 
-        # Guardado del modelo
+        # Guardar modelo
         buffer = BytesIO()
         joblib.dump(best_model, buffer)
         buffer.seek(0)
- 
+
         model_key = f"{self.prefix}models/model_{timestamp}/random_forest_model_{timestamp}.joblib"
 
+        preproc_buffer = BytesIO()
+        joblib.dump({"scaler": scaler, "label_encoder": le, "feature_selector": selector}, preproc_buffer)
+        preproc_buffer.seek(0)
+
+        self.s3.put_object(
+            Bucket=self.bucket,
+            Key=f"{self.prefix}models/model_{timestamp}/preprocessors_{timestamp}.joblib",
+            Body=preproc_buffer.getvalue()
+        )
+
+        # Guardar metadatos
         metadata = {
             "timestamp": timestamp,
             "modelo_s3_key": model_key,
             "csv_usado": latest_csv_key,
             "accuracy_test": accuracy,
             "f1_score_test": f1,
-            "columnas_seleccionadas": selected_columns,
+            "columnas_seleccionadas": list(selected_columns),
             "hiperparametros": best_params,
             "clases": list(best_model.classes_),
-            "columnas_entrada": list(X.columns),
+            "columnas_entrada": list(feature_names),
             "cantidad_datos_total": len(df),
             "train_size": len(X_train),
             "test_size": len(X_test)
@@ -136,7 +148,7 @@ class PredictGrowthLevel():
         self.s3.put_object(
             Bucket=self.bucket,
             Key=f"{self.prefix}models/model_{timestamp}/metadata_{timestamp}.json",
-            Body=json.dumps(metadata),
+            Body=json.dumps(metadata, default=str),
             ContentType="application/json"
         )
         self.s3.put_object(
@@ -147,14 +159,13 @@ class PredictGrowthLevel():
 
         return {
             "message": "Modelo entrenado y guardado correctamente con GridSearchCV",
-            "mejores_hiperparametros": best_params,
+            "mejores_hiperparametros": {k: (int(v) if isinstance(v, (np.integer, int)) else float(v) if isinstance(v, (np.floating, float)) else str(v)) for k, v in best_params.items()},
             "archivo_usado": latest_csv_key,
             "modelo_guardado_en": model_key,
-            "accuracy_test": accuracy,
-            "f1_score_test": f1,
-            "clases": list(best_model.classes_)
+            "accuracy_test": float(accuracy),
+            "f1_score_test": float(f1)
         }
-    
+
     def predict(self, features: dict):
 
         response = self.s3.list_objects_v2(Bucket=self.bucket, Prefix=f"{self.prefix}models/")

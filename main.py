@@ -61,9 +61,15 @@ def predict_growth_level(features: CountryFeatures):
 def predict_batch(file: UploadFile = File(...)):
     model = PredictGrowthLevel()
     df = pd.read_csv(io.BytesIO(file.file.read()))
-    preds = model.predict(df)
-    df["prediction"] = preds
-    return df.to_dict(orient="records")
+    df_result = model.predict_growth_level_batch(df)
+    
+    # En caso de error, devolver mensaje
+    if isinstance(df_result, dict) and "error" in df_result:
+        return {"error": df_result["error"]}
+    if isinstance(df_result, str): 
+        return {"error": df_result}
+    
+    return df_result.to_dict(orient="records")
 
 @app.get("/train", summary="Entrenamiento de modelo", description="Entrena con los últimos datos disponibles y salva el mejor modelo encontrado")
 def train_model():
