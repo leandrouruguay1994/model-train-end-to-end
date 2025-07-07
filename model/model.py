@@ -182,5 +182,56 @@ class PredictGrowthLevel():
             "modelo_usado": latest_model_key
         }
 
+    def predict_growth_level_batch(self, df):
+        try:
+            # Buscar el modelo más reciente
+            response = self.s3.list_objects_v2(Bucket=self.bucket, Prefix=f"{self.prefix}models/")
+            model_files = [
+                obj["Key"] for obj in response.get("Contents", [])
+                if obj["Key"].endswith(".joblib") and "random_forest_model" in obj["Key"]
+            ]
+            if not model_files:
+                return {"error": "No se encontraron modelos entrenados."}
+
+            model_files.sort(reverse=True)
+            latest_model_key = model_files[0]
+
+            # Descargar y cargar el modelo una vez
+            model_obj = self.s3.get_object(Bucket=self.bucket, Key=latest_model_key)
+            model = joblib.load(BytesIO(model_obj["Body"].read()))
+
+            # Preprocesar el DataFrame
+            required_columns = [
+                "Total Population", "Density", "Annual Growth", "Porcentage Growth",
+                "Births per Day", "Deaths per Day", "Emigrations per Day",
+                "Net Change per Day", "Population Change 2025"
+            ]
+            for col in required_columns:
+                if col not in df.columns:
+                    return {"error": f"Falta la columna requerida: {col}"}
+
+            features_df = df[required_columns].copy()
+            features_df.columns = [
+                "total_population", "density", "annual_growth", "porcentage_growth",
+                "birth_per_day", "death_per_day", "emigrations_per_day",
+                "net_change_per_day", "population_change_2025"
+            ]
+
+            # Predecir
+            predictions = model.predict(features_df)
+            probabilities = model.predict_proba(features_df)
+
+            df["prediction"] = predictions
+            for i, label in enumerate(model.classes_):
+                df[f"prob_{label}"] = probabilities[:, i]
+
+            df["modelo_usado"] = latest_model_key
+
+            return df
+
+        except Exception as e:
+            import logging
+            logging.exception("Error en predicción por lotes")
+            return f"Error: {e}"
 
 

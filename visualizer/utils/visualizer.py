@@ -31,33 +31,4 @@ def predict_growth_level(total_population, density, annual_growth, porcentage_gr
     except Exception as e:
         return f"❌ Exception: {str(e)}"
     
-def predict_growth_level_batch(df):
-    try:
-        predictor = PredictGrowthLevel()
-        results = []
-
-        for _, row in df.iterrows():
-            features = {
-                "total_population": row["Total Population"],
-                "density": row["Density"],
-                "annual_growth": row["Annual Growth"],
-                "porcentage_growth": row["Porcentage Growth"],
-                "birth_per_day": row["Births per Day"],
-                "death_per_day": row["Deaths per Day"],
-                "emigrations_per_day": row["Emigrations per Day"],
-                "net_change_per_day": row["Net Change per Day"],
-                "population_change_2025": row["Population Change 2025"],
-            }
-            pred = predictor.predict(features)
-            results.append(pred["prediction"])
-
-        df["prediction"] = results
-        return df
-
-    except Exception as e:
-        import logging
-        logging.exception("Error en predicción por lotes")
-        return f"Error: {e}"
-
-    
 
