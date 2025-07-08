@@ -38,7 +38,6 @@ inputs_individual = [
     gr.Number(label="Total Population"),
     gr.Number(label="Density"),
     gr.Number(label="Annual Growth"),
-    gr.Number(label="Porcentage Growth"),
     gr.Number(label="Births per Day"),
     gr.Number(label="Deaths per Day"),
     gr.Number(label="Emigrations per Day"),
@@ -60,7 +59,7 @@ individual_tab = gr.Interface(
 batch_tab = gr.Interface(
     fn=predict_growth_level_batch,
     inputs=gr.Dataframe(headers=[
-        "total_population", "density", "annual_growth", "porcentage_growth",
+        "total_population", "density", "annual_growth",
         "birth_per_day", "death_per_day", "emigrations_per_day",
         "net_change_per_day", "population_change_2025"
     ], label="Cargá el CSV con las columnas requeridas"),

@@ -15,6 +15,7 @@ import boto3
 import json
 import joblib
 import logging
+import re
 import os
 
 load_dotenv()
@@ -55,8 +56,7 @@ class PredictGrowthLevel():
         # Leer datos desde S3
         response = self.s3.list_objects_v2(Bucket=self.bucket, Prefix=self.prefix)
         csv_files = [
-            obj["Key"]
-            for obj in response.get("Contents", [])
+            obj["Key"] for obj in response.get("Contents", [])
             if obj["Key"].endswith(".csv") and "countries_" in obj["Key"]
         ]
         if not csv_files:
@@ -69,58 +69,59 @@ class PredictGrowthLevel():
         csv_content = response["Body"].read()
         df = pd.read_csv(BytesIO(csv_content))
 
-        # Features selection
-        X = df[
-            [
-                "total_population", "density", "annual_growth", "porcentage_growth",
-                "birth_per_day", "death_per_day", "emigrations_per_day",
-                "net_change_per_day", "population_change_2025"
-            ]
+        # Columnas a usar
+        columnas_usadas = [
+            "total_population", "density", "annual_growth",
+            "birth_per_day", "death_per_day", "emigrations_per_day",
+            "net_change_per_day", "population_change_2025"
         ]
+        X = df[columnas_usadas]
         y = df["growth_level"]
 
+        # Codificar etiquetas
         le = LabelEncoder()
-        y = le.fit_transform(y)
+        y_encoded = le.fit_transform(y)
 
-        feature_names = X.columns
+        # Split
+        X_train, X_test, y_train, y_test = train_test_split(X, y_encoded, test_size=0.2)
+
+        # Escalar
         scaler = StandardScaler()
-        X = scaler.fit_transform(X)
+        X_train_scaled = scaler.fit_transform(X_train)
+        X_test_scaled = scaler.transform(X_test)
 
-        X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2)
-
-        lasso = Lasso(alpha=0.01)
-        lasso.fit(X_train, y_train)
-
-        selector = SelectFromModel(lasso, prefit=True)
-        X_train = selector.transform(X_train)
-        X_test = selector.transform(X_test)
-        selected_columns = feature_names[selector.get_support()]
-
+        # GridSearch
         param_grid = {
             "n_estimators": [4, 6],
             "max_depth": [2, 5],
             "criterion": ["gini", "entropy"]
         }
-
         grid_search = GridSearchCV(RandomForestClassifier(), param_grid, cv=3, scoring='f1_weighted')
-        grid_search.fit(X_train, y_train)
+        grid_search.fit(X_train_scaled, y_train)
 
         best_model = grid_search.best_estimator_
-        best_params = grid_search.best_params_
 
-        y_pred = best_model.predict(X_test)
+        # Evaluación
+        y_pred = best_model.predict(X_test_scaled)
         accuracy = accuracy_score(y_test, y_pred)
-        f1 = f1_score(y_test, y_pred, average='weighted')
+        f1 = f1_score(y_test, y_pred, average="weighted")
 
         # Guardar modelo
         buffer = BytesIO()
         joblib.dump(best_model, buffer)
         buffer.seek(0)
 
+        timestamp = datetime.utcnow().strftime("%Y%m%d%H%M%S")
         model_key = f"{self.prefix}models/model_{timestamp}/random_forest_model_{timestamp}.joblib"
 
+        # Guardar preprocesamiento
+        preproc = {
+            "scaler": scaler,
+            "label_encoder": le,
+            "used_columns": columnas_usadas
+        }
         preproc_buffer = BytesIO()
-        joblib.dump({"scaler": scaler, "label_encoder": le, "feature_selector": selector}, preproc_buffer)
+        joblib.dump(preproc, preproc_buffer)
         preproc_buffer.seek(0)
 
         self.s3.put_object(
@@ -128,121 +129,173 @@ class PredictGrowthLevel():
             Key=f"{self.prefix}models/model_{timestamp}/preprocessors_{timestamp}.joblib",
             Body=preproc_buffer.getvalue()
         )
-
-        # Guardar metadatos
-        metadata = {
-            "timestamp": timestamp,
-            "modelo_s3_key": model_key,
-            "csv_usado": latest_csv_key,
-            "accuracy_test": accuracy,
-            "f1_score_test": f1,
-            "columnas_seleccionadas": list(selected_columns),
-            "hiperparametros": best_params,
-            "clases": list(best_model.classes_),
-            "columnas_entrada": list(feature_names),
-            "cantidad_datos_total": len(df),
-            "train_size": len(X_train),
-            "test_size": len(X_test)
-        }
-
-        self.s3.put_object(
-            Bucket=self.bucket,
-            Key=f"{self.prefix}models/model_{timestamp}/metadata_{timestamp}.json",
-            Body=json.dumps(metadata, default=str),
-            ContentType="application/json"
-        )
         self.s3.put_object(
             Bucket=self.bucket,
             Key=model_key,
             Body=buffer.getvalue()
         )
 
+        # Guardar metadatos
+        metadata = {
+            "timestamp": timestamp,
+            "modelo_s3_key": model_key,
+            "csv_usado": latest_csv_key,
+            "accuracy_test": float(accuracy),
+            "f1_score_test": float(f1),
+            "columnas_utilizadas": columnas_usadas,
+            "hiperparametros": grid_search.best_params_,
+            "clases": list(best_model.classes_)
+        }
+        self.s3.put_object(
+            Bucket=self.bucket,
+            Key=f"{self.prefix}models/model_{timestamp}/metadata_{timestamp}.json",
+            Body=json.dumps(metadata, default=str),
+            ContentType="application/json"
+        )
+
         return {
-            "message": "Modelo entrenado y guardado correctamente con GridSearchCV",
-            "mejores_hiperparametros": {k: (int(v) if isinstance(v, (np.integer, int)) else float(v) if isinstance(v, (np.floating, float)) else str(v)) for k, v in best_params.items()},
-            "archivo_usado": latest_csv_key,
+            "message": "Modelo entrenado correctamente con GridSearch y 8 features",
             "modelo_guardado_en": model_key,
             "accuracy_test": float(accuracy),
-            "f1_score_test": float(f1)
+            "f1_score_test": float(f1),
+            "mejores_hiperparametros": grid_search.best_params_
         }
 
     def predict(self, features: dict):
-
+        # Buscar todos los modelos disponibles
         response = self.s3.list_objects_v2(Bucket=self.bucket, Prefix=f"{self.prefix}models/")
-        model_files = [
+        model_paths = [
             obj["Key"] for obj in response.get("Contents", [])
-            if obj["Key"].endswith(".joblib") and "random_forest_model" in obj["Key"]
+            if "random_forest_model" in obj["Key"] and obj["Key"].endswith(".joblib")
         ]
-        if not model_files:
+
+        if not model_paths:
             return {"error": "No se encontraron modelos entrenados."}
 
-        model_files.sort(reverse=True)
-        latest_model_key = model_files[0]
+        # Extraer timestamp y ordenar por el más reciente
+        def extraer_timestamp(model_path):
+            match = re.search(r"model_(\d{14})", model_path)  # YYYYMMDDHHMMSS → 14 dígitos
+            return match.group(1) if match else ""
 
+        model_paths.sort(key=lambda k: extraer_timestamp(k), reverse=True)
+        latest_model_key = model_paths[0]
+        
+        # Obtener el folder base para buscar también el preproc
+        base_folder = latest_model_key.rsplit("/", 1)[0]
+        timestamp = extraer_timestamp(latest_model_key)
+        preproc_key = f"{base_folder}/preprocessors_{timestamp}.joblib"
+
+        # Cargar modelo
         model_obj = self.s3.get_object(Bucket=self.bucket, Key=latest_model_key)
         model = joblib.load(BytesIO(model_obj["Body"].read()))
 
+        # Cargar preprocesadores
+        preproc_obj = self.s3.get_object(Bucket=self.bucket, Key=preproc_key)
+        preprocessors = joblib.load(BytesIO(preproc_obj["Body"].read()))
+
+        scaler = preprocessors["scaler"]
+        label_encoder = preprocessors["label_encoder"]
+        used_columns = preprocessors["used_columns"]
+
+        # Crear input como DataFrame
         input_df = pd.DataFrame([features])
 
-        prediction = model.predict(input_df)[0]
-        probabilities = model.predict_proba(input_df)[0]
+        # Validar columnas requeridas
+        missing = [col for col in used_columns if col not in input_df.columns]
+        if missing:
+            return {"error": f"Faltan columnas necesarias en el input: {missing}"}
 
-        return {
-            "prediction": prediction,
-            "probabilities": dict(zip(model.classes_, map(float, probabilities))),
+        # Ordenar columnas
+        input_df = input_df[used_columns]
+
+        # Escalar
+        input_scaled = scaler.transform(input_df)
+
+        # Verificar consistencia
+        if input_scaled.shape[1] != model.n_features_in_:
+            return {"error": f"El modelo espera {model.n_features_in_} features, pero se recibieron {input_scaled.shape[1]}"}
+
+        # Predecir
+        prediction = model.predict(input_scaled)[0]
+        prediction_label = label_encoder.inverse_transform([prediction])[0]
+        probabilities = model.predict_proba(input_scaled)[0]
+        classes = label_encoder.inverse_transform(model.classes_)
+
+        return jsonable_encoder({
+            "prediction": int(prediction),
+            "prediction_label": prediction_label,
+            "probabilities": dict(zip(map(str, classes), map(float, probabilities))),
             "modelo_usado": latest_model_key
-        }
+        })
 
     def predict_growth_level_batch(self, df):
-        try:
-            # Buscar el modelo más reciente
-            response = self.s3.list_objects_v2(Bucket=self.bucket, Prefix=f"{self.prefix}models/")
-            model_files = [
-                obj["Key"] for obj in response.get("Contents", [])
-                if obj["Key"].endswith(".joblib") and "random_forest_model" in obj["Key"]
-            ]
-            if not model_files:
-                return {"error": "No se encontraron modelos entrenados."}
+        # Buscar todos los modelos disponibles
+        response = self.s3.list_objects_v2(Bucket=self.bucket, Prefix=f"{self.prefix}models/")
+        model_paths = [
+            obj["Key"] for obj in response.get("Contents", [])
+            if "random_forest_model" in obj["Key"] and obj["Key"].endswith(".joblib")
+        ]
 
-            model_files.sort(reverse=True)
-            latest_model_key = model_files[0]
+        if not model_paths:
+            return {"error": "No se encontraron modelos entrenados."}
 
-            # Descargar y cargar el modelo una vez
-            model_obj = self.s3.get_object(Bucket=self.bucket, Key=latest_model_key)
-            model = joblib.load(BytesIO(model_obj["Body"].read()))
+        # Extraer timestamp y ordenar por el más reciente
+        def extraer_timestamp(model_path):
+            match = re.search(r"model_(\d{14})", model_path)
+            return match.group(1) if match else ""
 
-            # Preprocesar el DataFrame
-            required_columns = [
-                "Total Population", "Density", "Annual Growth", "Porcentage Growth",
-                "Births per Day", "Deaths per Day", "Emigrations per Day",
-                "Net Change per Day", "Population Change 2025"
-            ]
-            for col in required_columns:
-                if col not in df.columns:
-                    return {"error": f"Falta la columna requerida: {col}"}
+        model_paths.sort(key=lambda k: extraer_timestamp(k), reverse=True)
+        latest_model_key = model_paths[0]
+        base_folder = latest_model_key.rsplit("/", 1)[0]
+        timestamp = extraer_timestamp(latest_model_key)
+        latest_preproc_key = f"{base_folder}/preprocessors_{timestamp}.joblib"
 
-            features_df = df[required_columns].copy()
-            features_df.columns = [
-                "total_population", "density", "annual_growth", "porcentage_growth",
-                "birth_per_day", "death_per_day", "emigrations_per_day",
-                "net_change_per_day", "population_change_2025"
-            ]
+        # Cargar modelo
+        model_obj = self.s3.get_object(Bucket=self.bucket, Key=latest_model_key)
+        model = joblib.load(BytesIO(model_obj["Body"].read()))
 
-            # Predecir
-            predictions = model.predict(features_df)
-            probabilities = model.predict_proba(features_df)
+        # Cargar preprocesadores
+        preproc_obj = self.s3.get_object(Bucket=self.bucket, Key=latest_preproc_key)
+        preproc = joblib.load(BytesIO(preproc_obj["Body"].read()))
 
-            df["prediction"] = predictions
-            for i, label in enumerate(model.classes_):
-                df[f"prob_{label}"] = probabilities[:, i]
+        scaler = preproc["scaler"]
+        label_encoder = preproc["label_encoder"]
+        used_columns = preproc["used_columns"]
 
-            df["modelo_usado"] = latest_model_key
+        # Verificar columnas necesarias
+        missing = [col for col in used_columns if col not in df.columns]
+        if missing:
+            return {"error": f"Faltan columnas necesarias: {missing}"}
 
-            return df
+        # Filtrar y ordenar columnas
+        features_df = df[used_columns].copy()
+        X_scaled = scaler.transform(features_df)
 
-        except Exception as e:
-            import logging
-            logging.exception("Error en predicción por lotes")
-            return f"Error: {e}"
+        # Verificar consistencia
+        if X_scaled.shape[1] != model.n_features_in_:
+            return {"error": f"El modelo espera {model.n_features_in_} features, pero se recibieron {X_scaled.shape[1]}"}
 
+        # Predecir
+        predictions = model.predict(X_scaled)
+        probabilities = model.predict_proba(X_scaled)
+
+        # Agregar al DataFrame original
+        df["prediction"] = predictions
+        df["growth_level"] = label_encoder.inverse_transform(predictions)
+
+        for i, label in enumerate(model.classes_):
+            df[f"prob_{label}"] = probabilities[:, i]
+
+        df["modelo_usado"] = latest_model_key
+
+        # Opcional: texto legible
+        etiqueta_numerica_a_texto = {
+            0: "negative",
+            1: "low",
+            2: "medium",
+            3: "high"
+        }
+        df["growth_level_mapped"] = df["prediction"].map(etiqueta_numerica_a_texto)
+
+        return df
 
