@@ -1,0 +1,14 @@
+FROM python:3.12-slim
+
+WORKDIR /visualizer_app
+
+COPY requirements.txt requirements.txt
+
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+
+ENV API_URL=http://fastapi:8000
+ENV PYTHONPATH="${PYTHONPATH}:/visualizer_app"
+
+CMD ["python", "-m", "visualizer.gradio_app"]

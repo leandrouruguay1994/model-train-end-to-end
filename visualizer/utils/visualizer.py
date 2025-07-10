@@ -4,7 +4,7 @@ from model.model import PredictGrowthLevel
 
 #uvicorn main:app --reload
 #python -m visualizer.gradio_app
-API_URL = "http://127.0.0.1:8000/predict"
+API_URL = "http://3.235.137.100:8000/predict"
 
 def predict_growth_level(total_population, density, annual_growth, birth_per_day, death_per_day,
                          emigrations_per_day, net_change_per_day, population_change_2025):

@@ -1,9 +1,0 @@
-version: "3.9"
-services:
-  gradio_ui:
-    image: 854957066522.dkr.ecr.us-east-1.amazonaws.com/obligatorio/gradio:latest
-    restart: unless-stopped
-    environment:
-      API_URL: "http://172.31.20.45:8000"
-    ports:
-      - "80:7860"
