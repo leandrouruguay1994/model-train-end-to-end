@@ -40,7 +40,7 @@ class S3Client:
         logging.info(f"Using region: {region_name}")
         logging.info(f"Using bucket: {bucket_name}")
 
-        if not aws_access_key_id or not aws_secret_access_key:
+        if not aws_access_key_id or not aws_secret_access_key or not aws_session_token:
             logging.error(
                 "AWS credentials not found. Please set AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN environment variables."
             )

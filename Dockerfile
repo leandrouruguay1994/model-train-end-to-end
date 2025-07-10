@@ -31,7 +31,7 @@ RUN pip install --upgrade pip && \
     playwright install
 
 # Copia el código fuente
-COPY src/ src/
+COPY . .
 
 # Comando por defecto: levantar la API FastAPI con uvicorn
-CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
