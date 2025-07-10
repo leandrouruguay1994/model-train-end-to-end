@@ -2,15 +2,12 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import train_test_split, GridSearchCV
 from sklearn.preprocessing import StandardScaler, LabelEncoder
-from sklearn.linear_model import Lasso
-from sklearn.feature_selection import SelectFromModel
 from fastapi.encoders import jsonable_encoder
 from storage.utils import S3LogHandler
 from datetime import datetime
 from io import BytesIO
 from dotenv import load_dotenv
 import pandas as pd
-import numpy as np
 import boto3
 import json
 import joblib
@@ -68,6 +65,8 @@ class PredictGrowthLevel():
         response = self.s3.get_object(Bucket=self.bucket, Key=latest_csv_key)
         csv_content = response["Body"].read()
         df = pd.read_csv(BytesIO(csv_content))
+
+        df = df.fillna(df.mean(numeric_only=True))
 
         # Columnas a usar
         columnas_usadas = [

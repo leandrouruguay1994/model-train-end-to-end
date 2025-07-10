@@ -50,8 +50,8 @@ individual_tab = gr.Interface(
     fn=predict_growth_level,
     inputs=inputs_individual,
     outputs="text",
-    title="Predicción Individual",
-    description="Predice el crecimiento poblacional de un país a partir de datos numéricos.",
+    title="Clasificación Individual",
+    description="Clasifica el crecimiento poblacional de un país a partir de datos numéricos.",
     theme="shivi/calm_seafoam"
 )
 
@@ -64,15 +64,15 @@ batch_tab = gr.Interface(
         "net_change_per_day", "population_change_2025"
     ], label="Cargá el CSV con las columnas requeridas"),
     outputs="dataframe",
-    title="Predicción por Lotes",
-    description="Subí un conjunto de datos con varios países para predecir el crecimiento de cada uno.",
+    title="Clasificación por Lotes",
+    description="Subí un conjunto de datos con varios países para clasificar el crecimiento de cada uno.",
     theme="shivi/calm_seafoam"
 )
 
 # Tabs combinadas
 demo = gr.TabbedInterface(
     interface_list=[individual_tab, batch_tab],
-    tab_names=["Predicción Individual", "Predicción por Lotes"],
+    tab_names=["Clasificación Individual", "Clasificación por Lotes"],
     theme="shivi/calm_seafoam"
 )
 
